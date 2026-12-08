@@ -28,6 +28,7 @@ add_mpi_test(test_space_charge_3d_rectangular_mpi 1)
 if(BUILD_PYTHON_BINDINGS)
   add_py_test(test_impedance_options.py)
   add_py_test(test_open_hockney_options.py)
+  add_py_test(test_space_charge_3d_sphere.py)
 endif()
 
 if(${BUILD_FD_SPACE_CHARGE_SOLVER})
