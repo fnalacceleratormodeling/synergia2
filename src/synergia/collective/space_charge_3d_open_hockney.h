@@ -13,6 +13,7 @@ class Space_charge_3d_open_hockney;
 
 /// Note: internal grid is stored in [z][y][x] order, but
 /// grid shape expects [x][y][z] order.
+/// Internal z is beta*gamma*cdt; public domain inputs remain in cdt units.
 class Space_charge_3d_open_hockney : public Collective_operator {
   private:
     const Space_charge_3d_open_hockney_options options;
@@ -21,7 +22,6 @@ class Space_charge_3d_open_hockney : public Collective_operator {
 
     Rectangular_grid_domain domain;
     Rectangular_grid_domain doubled_domain;
-    bool use_fixed_domain;
 
     std::array<std::vector<Distributed_fft3d>, 2> ffts;
 
@@ -48,13 +48,16 @@ class Space_charge_3d_open_hockney : public Collective_operator {
 
     void construct_workspaces(Bunch_simulator const& sim);
 
-    void update_domain(Bunch const& bunch);
+    void update_domain(Bunch const& bunch, double z_scale);
 
-    void get_local_charge_density(Bunch const& bunch);
+    void get_local_charge_density(Bunch const& bunch, double z_scale);
 
     void get_global_charge_density(Bunch const& bunch);
 
-    void apply_kick(Bunch& bunch, double fn_norm, double time_step);
+    void apply_kick(Bunch& bunch,
+                    double fn_norm,
+                    double time_step,
+                    double z_scale);
 
     void get_green_fn2_pointlike();
     void get_green_fn2_linear();

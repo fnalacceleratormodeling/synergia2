@@ -100,6 +100,7 @@ namespace sc3d_kernels {
             double ihx, ihy, ihz;
             double lx, ly, lz;
             double factor, pref, m;
+            double z_scale, longitudinal_scale;
 
             alg_kicker(Particles parts,
                        ConstParticleMasks masks,
@@ -111,7 +112,9 @@ namespace sc3d_kernels {
                        std::array<double, 3> const& l,
                        double factor,
                        double pref,
-                       double m)
+                       double m,
+                       double z_scale = 1.0,
+                       double longitudinal_scale = 1.0)
                 : parts(parts)
                 , masks(masks)
                 , enx(enx)
@@ -129,6 +132,8 @@ namespace sc3d_kernels {
                 , factor(factor)
                 , pref(pref)
                 , m(m)
+                , z_scale(z_scale)
+                , longitudinal_scale(longitudinal_scale)
             {}
 
             KOKKOS_INLINE_FUNCTION
@@ -141,7 +146,8 @@ namespace sc3d_kernels {
 
                     get_leftmost_indices_offset(parts(i, 0), lx, ihx, ix, ox);
                     get_leftmost_indices_offset(parts(i, 2), ly, ihy, iy, oy);
-                    get_leftmost_indices_offset(parts(i, 4), lz, ihz, iz, oz);
+                    get_leftmost_indices_offset(
+                        z_scale * parts(i, 4), lz, ihz, iz, oz);
 
                     double aox = 1.0 - ox;
                     double aoy = 1.0 - oy;
@@ -169,7 +175,10 @@ namespace sc3d_kernels {
 
                         double p = pref + parts(i, 5) * pref;
                         double Eoc_i = std::sqrt(p * p + m * m);
-                        double Eoc_f = Eoc_i + factor * (-pref) * val;
+                        // Longitudinal lab-frame work has a separate
+                        // coefficient from the transverse momentum kick.
+                        double Eoc_f =
+                            Eoc_i + factor * longitudinal_scale * (-pref) * val;
                         double dpop = (std::sqrt(Eoc_f * Eoc_f - m * m) -
                                        std::sqrt(Eoc_i * Eoc_i - m * m)) /
                                       pref;
