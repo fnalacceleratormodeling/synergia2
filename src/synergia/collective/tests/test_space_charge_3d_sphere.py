@@ -2,7 +2,6 @@
 import sys, os
 import numpy as np
 import synergia
-import h5py
 import pytest
 
 from synergia.foundation import pconstants
@@ -103,6 +102,11 @@ def run_sim():
     print('beta_gamma: ', beta*gamma)
 
     sim = create_spherical_sim(refpart, npart, R, a)
+    bunch = sim.get_bunch(0, 0)
+    bunch.checkout_particles()
+    initial_tracks = bunch.get_particles_numpy()[:ntest, :6].copy()
+    bunch.checkin_particles()
+    pz = refpart.get_momentum()
 
     diag_particles = synergia.bunch.Diagnostics_particles("particles.h5")
     sim.reg_diag_per_turn(diag_particles)
@@ -127,15 +131,14 @@ def run_sim():
 
     propagator.propagate(sim, simlog, turns)
 
-    return
+    bunch.checkout_particles()
+    final_tracks = bunch.get_particles_numpy()[:ntest, :6].copy()
+    bunch.checkin_particles()
+    return np.stack((initial_tracks, final_tracks)), refpart.get_mass(), pz
 
 ##########################################################################################
 
-def analyze():
-    h5 = h5py.File('tracks.h5', 'r')
-    tracks = h5.get('track_coords')
-    me = h5.get('mass')[()]
-    pz = h5.get('pz')[()]
+def analyze(tracks, me, pz):
     print('mass: ', me)
     print('pz: ', pz)
     print('initial particles')
@@ -201,9 +204,8 @@ def analyze():
 ##########################################################################################
 
 def test_space_charge_3d_sphere():
-    run_sim()
-
-    analyze()
+    tracks, mass, pz = run_sim()
+    analyze(tracks, mass, pz)
 
 ##########################################################################################
 
