@@ -2,11 +2,13 @@
 import sys, os
 import numpy as np
 import synergia
-from scipy.constants import c, pi, eV
 import h5py
 import pytest
 
 from synergia.foundation import pconstants
+c = pconstants.c
+eV = pconstants.e
+pi = np.pi
 
 # radius
 R = 0.001
