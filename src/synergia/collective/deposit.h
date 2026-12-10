@@ -20,11 +20,13 @@ void deposit_charge_rectangular_2d_kokkos_scatter_view(
     karray2d_dev& particle_bin,
     Bunch const& bunch);
 
+// ZYX deposition: domain is in destination-grid coordinates; z = z_scale * cdt.
 void deposit_charge_rectangular_3d_kokkos_scatter_view(
     karray1d_dev& rho_dev,
     Rectangular_grid_domain& domain,
     std::array<int, 3> const& dims,
-    Bunch const& bunch);
+    Bunch const& bunch,
+    double z_scale = 1.0);
 
 void deposit_charge_rectangular_3d_kokkos_scatter_view_xyz(
     karray1d_dev& rho_dev,
@@ -41,10 +43,12 @@ void deposit_charge_rectangular_2d_omp_reduce(karray1d_dev& rho_dev,
                                               karray2d_dev& bin,
                                               Bunch const& bunch);
 
+// ZYX deposition uses the same destination-grid convention as scatter above.
 void deposit_charge_rectangular_3d_omp_reduce(karray1d_dev& rho_dev,
                                               Rectangular_grid_domain& domain,
                                               std::array<int, 3> const& dims,
-                                              Bunch const& bunch);
+                                              Bunch const& bunch,
+                                              double z_scale = 1.0);
 
 void deposit_charge_rectangular_3d_omp_reduce_xyz(
     karray1d_dev& rho_dev,
