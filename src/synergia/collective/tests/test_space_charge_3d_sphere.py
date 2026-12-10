@@ -127,13 +127,24 @@ def run_sim():
 
     propagator.propagate(sim, simlog, turns)
 
+    del propagator
+    del simlog
+    del diag_bt
+    del sim
+    del refpart
+    del lattice
+
     return
 
 ##########################################################################################
 
 def analyze():
     h5 = h5py.File('tracks.h5', 'r')
+    print(h5.keys())
     tracks = h5.get('track_coords')
+    print('tracks.shape: ', tracks.shape)
+    print('mass shape: ', h5.get('mass').shape)
+    print('mass from h5 file: ', h5.get('mass')[()])
     me = h5.get('mass')[()]
     pz = h5.get('pz')[()]
     print('mass: ', me)
