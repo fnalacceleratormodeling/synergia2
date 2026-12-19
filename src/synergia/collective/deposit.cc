@@ -317,6 +317,7 @@ namespace deposit_impl {
         double ihx, ihy, ihz;
         double lx, ly, lz;
         double w0;
+        double z_scale;
 
         sv_zyx_rho_reducer_non_periodic(ConstParticles const& p,
                                         ConstParticleMasks const& masks,
@@ -325,7 +326,8 @@ namespace deposit_impl {
                                         std::array<int, 3> const& d,
                                         std::array<double, 3> const& h,
                                         std::array<double, 3> const& l,
-                                        double w0)
+                                        double w0,
+                                        double z_scale)
             : p(p)
             , masks(masks)
             , scatter(scatter)
@@ -342,6 +344,7 @@ namespace deposit_impl {
             , ly(l[1])
             , lz(l[2])
             , w0(w0)
+            , z_scale(z_scale)
         {}
 
         KOKKOS_INLINE_FUNCTION
@@ -356,7 +359,7 @@ namespace deposit_impl {
 
                 get_leftmost_indices_offset(p(i, 0), lx, ihx, ix, ox);
                 get_leftmost_indices_offset(p(i, 2), ly, ihy, iy, oy);
-                get_leftmost_indices_offset(p(i, 4), lz, ihz, iz, oz);
+                get_leftmost_indices_offset(z_scale * p(i, 4), lz, ihz, iz, oz);
 
                 double aox = 1.0 - ox;
                 double aoy = 1.0 - oy;
@@ -590,7 +593,8 @@ deposit_charge_rectangular_3d_kokkos_scatter_view(
     karray1d_dev& rho_dev,
     Rectangular_grid_domain& domain,
     std::array<int, 3> const& dims,
-    Bunch const& bunch)
+    Bunch const& bunch,
+    double z_scale)
 {
     using namespace deposit_impl;
 
@@ -620,7 +624,7 @@ deposit_charge_rectangular_3d_kokkos_scatter_view(
     // deposit
     scatter_t scatter(rho_dev);
     sv_zyx_rho_reducer_non_periodic rr(
-        parts, masks, scatter, g, dims, h, l, weight0);
+        parts, masks, scatter, g, dims, h, l, weight0, z_scale);
 
     Kokkos::parallel_for(nparts, rr);
     Kokkos::Experimental::contribute(rho_dev, scatter);
@@ -853,7 +857,8 @@ void
 deposit_charge_rectangular_3d_omp_reduce(karray1d_dev& rho_dev,
                                          Rectangular_grid_domain& domain,
                                          std::array<int, 3> const& dims,
-                                         Bunch const& bunch)
+                                         Bunch const& bunch,
+                                         double z_scale)
 {
     using namespace deposit_impl;
 
@@ -925,6 +930,7 @@ deposit_charge_rectangular_3d_omp_reduce(karray1d_dev& rho_dev,
                             lx,                                                \
                             ly,                                                \
                             lz,                                                \
+                            z_scale,                                           \
                             ihx,                                               \
                             ihy,                                               \
                             ihz,                                               \
@@ -958,7 +964,7 @@ deposit_charge_rectangular_3d_omp_reduce(karray1d_dev& rho_dev,
 
             get_leftmost_indices_offset(parts(n, 0), lx, ihx, ix, ox);
             get_leftmost_indices_offset(parts(n, 2), ly, ihy, iy, oy);
-            get_leftmost_indices_offset(parts(n, 4), lz, ihz, iz, oz);
+            get_leftmost_indices_offset(z_scale * parts(n, 4), lz, ihz, iz, oz);
 
             int base = it * nc + iz * gx * gy;
 

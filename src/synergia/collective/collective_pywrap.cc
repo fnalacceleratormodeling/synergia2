@@ -27,6 +27,23 @@ PYBIND11_MODULE(collective, m)
          "gridx"_a,
          "gridy"_a,
          "gridz"_a)
+    .def("set_fixed_domain",
+         &Space_charge_3d_open_hockney_options::set_fixed_domain,
+         "Set domain offset and size; longitudinal values are in cdt units.",
+         "offset"_a,
+         "size"_a)
+    .def_readwrite("periodic_z",
+                   &Space_charge_3d_open_hockney_options::periodic_z,
+                   "Request longitudinal periodicity (not implemented by the solver).")
+    .def_readwrite("z_period",
+                   &Space_charge_3d_open_hockney_options::z_period,
+                   "Longitudinal period in cdt units.")
+    .def_readwrite("grid_entire_period",
+                   &Space_charge_3d_open_hockney_options::grid_entire_period,
+                   "Use the entire longitudinal period for the adaptive grid.")
+    .def_readwrite("n_sigma",
+                   &Space_charge_3d_open_hockney_options::n_sigma,
+                   "Adaptive domain extent in units of the bunch standard deviation.")
     .def_readwrite("comm_group_size",
                    &Space_charge_3d_open_hockney_options::comm_group_size,
                    "Communication group size (must be 1 on GPUs).");

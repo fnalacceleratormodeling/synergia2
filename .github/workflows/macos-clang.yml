@@ -22,11 +22,11 @@ on:
 
 env:
   BUILD_TYPE: RelWithDebInfo
-  PYTHON_VERSION: '3.10'
+  PYTHON_VERSION: '3.13'
 
 jobs:
   build-and-test:
-    runs-on: macos-14
+    runs-on: macos-15
 
     steps:
     - name: Cancel Previous runs

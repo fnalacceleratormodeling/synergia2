@@ -8,6 +8,8 @@
 #include "synergia/utils/kokkos_utils.h"
 #include "synergia/utils/simple_timer.h"
 
+#include <cmath>
+
 constexpr auto pi = Kokkos::numbers::pi_v<double>;
 
 namespace {
@@ -381,20 +383,7 @@ Space_charge_3d_open_hockney::Space_charge_3d_open_hockney(
     , domain(ops.shape, {1.0, 1.0, 1.0})
     , doubled_domain(ops.doubled_shape, {1.0, 1.0, 1.0})
     , ffts()
-{
-
-    if (ops.domain_fixed) {
-        std::array<double, 3> doubled_size{
-            ops.size[0] * 2.0, ops.size[1] * 2.0, ops.size[2] * 2.0};
-        domain =
-            Rectangular_grid_domain(options.shape, ops.size, ops.offset, false);
-        doubled_domain = Rectangular_grid_domain(
-            options.doubled_shape, doubled_size, ops.offset, false);
-        use_fixed_domain = true;
-    } else {
-        use_fixed_domain = false;
-    }
-}
+{}
 
 void
 Space_charge_3d_open_hockney::apply_impl(Bunch_simulator& sim,
@@ -425,11 +414,17 @@ Space_charge_3d_open_hockney::apply_bunch(Bunch& bunch,
                                           double time_step,
                                           Logger& logger)
 {
-    // update domain only when not using fixed
-    if (!use_fixed_domain) update_domain(bunch);
+    auto const& ref = bunch.get_reference_particle();
+    double z_scale = ref.get_beta() * ref.get_gamma();
+    if (!std::isfinite(z_scale) || z_scale <= 0.0) {
+        throw std::runtime_error(
+            "Space_charge_3d_open_hockney: beta*gamma must be finite and positive");
+    }
+
+    update_domain(bunch, z_scale);
 
     // charge density
-    get_local_charge_density(bunch); // [C/m^3]
+    get_local_charge_density(bunch, z_scale); // rest-frame [C/m^3]
     get_global_charge_density(bunch);
 
     // green function
@@ -449,7 +444,7 @@ Space_charge_3d_open_hockney::apply_bunch(Bunch& bunch,
     get_force();
 
     // kick
-    apply_kick(bunch, fn_norm, time_step);
+    apply_kick(bunch, fn_norm, time_step, z_scale);
 }
 
 void
@@ -491,21 +486,33 @@ Space_charge_3d_open_hockney::construct_workspaces(Bunch_simulator const& sim)
 }
 
 void
-Space_charge_3d_open_hockney::update_domain(Bunch const& bunch)
+Space_charge_3d_open_hockney::update_domain(Bunch const& bunch, double z_scale)
 {
     scoped_simple_timer timer("sc3d_domain");
 
-    // do nothing for fixed domain
-    if (options.domain_fixed) return;
+    // Public geometry remains in cdt units; rebuild from immutable options
+    // for each bunch so changing reference energy cannot accumulate scaling.
+    if (options.domain_fixed) {
+        auto size = options.size;
+        auto offset = options.offset;
+        size[2] *= z_scale;
+        offset[2] *= z_scale;
+        std::array<double, 3> doubled_size{
+            size[0] * 2.0, size[1] * 2.0, size[2] * 2.0};
+        domain = Rectangular_grid_domain(options.shape, size, offset, false);
+        doubled_domain = Rectangular_grid_domain(
+            options.doubled_shape, doubled_size, offset, false);
+        return;
+    }
 
     auto spatial_mean_stddev =
         Core_diagnostics::calculate_spatial_mean_stddev(bunch);
     auto mean_x = spatial_mean_stddev(0);
     auto mean_y = spatial_mean_stddev(1);
-    auto mean_z = spatial_mean_stddev(2);
+    auto mean_z = z_scale * spatial_mean_stddev(2);
     auto stddev_x = spatial_mean_stddev(3);
     auto stddev_y = spatial_mean_stddev(4);
-    auto stddev_z = spatial_mean_stddev(5);
+    auto stddev_z = z_scale * spatial_mean_stddev(5);
 
     const double tiny = 1.0e-10;
 
@@ -527,7 +534,7 @@ Space_charge_3d_open_hockney::update_domain(Bunch const& bunch)
 
     if (options.grid_entire_period) {
         offset[2] = 0.0;
-        size[2] = options.z_period;
+        size[2] = z_scale * options.z_period;
     }
 
     std::array<double, 3> doubled_size{
@@ -540,7 +547,8 @@ Space_charge_3d_open_hockney::update_domain(Bunch const& bunch)
 }
 
 void
-Space_charge_3d_open_hockney::get_local_charge_density(Bunch const& bunch)
+Space_charge_3d_open_hockney::get_local_charge_density(Bunch const& bunch,
+                                                     double z_scale)
 {
     scoped_simple_timer timer("sc3d_local_rho");
 
@@ -548,9 +556,10 @@ Space_charge_3d_open_hockney::get_local_charge_density(Bunch const& bunch)
     dg[0] = Distributed_fft3d::get_padded_shape_real(dg[0]);
 
 #ifdef SYNERGIA_ENABLE_CUDA
-    deposit_charge_rectangular_3d_kokkos_scatter_view(rho2, domain, dg, bunch);
+    deposit_charge_rectangular_3d_kokkos_scatter_view(
+        rho2, domain, dg, bunch, z_scale);
 #else
-    deposit_charge_rectangular_3d_omp_reduce(rho2, domain, dg, bunch);
+    deposit_charge_rectangular_3d_omp_reduce(rho2, domain, dg, bunch, z_scale);
 #endif
 }
 
@@ -714,14 +723,11 @@ Space_charge_3d_open_hockney::get_normalization_force(
     double hy = h[1];
     double hz = h[2];
 
-    // volume element in integral
+    // Rest-frame volume element, matching the deposited charge density.
     double normalization = hx * hy * hz;
 
-    // dummy factor from weight0 of deposit.cc
+    // Coulomb constant
     normalization *= 1.0 / (4.0 * pi * pconstants::epsilon0);
-
-    // from charege density
-    normalization *= 1.0;
 
     // 1.0 from point-like greens function.
     // 1.0/(hz*hz) for linear greens function
@@ -743,6 +749,7 @@ Space_charge_3d_open_hockney::get_force()
 
     // phi2 is in (padded_real_dgx, dgy, dgz)
     // en{x|y|z} is in (gx, gy, gz)
+    // All derivatives use rest-frame spacing: E' = -grad'(phi).
     sc3d_kernels::zyx::alg_force_extractor_doubled_domain alg(
         phi2, enx, eny, enz, g, dg, h);
     Kokkos::parallel_for(g[0] * g[1] * g[2], alg);
@@ -751,8 +758,9 @@ Space_charge_3d_open_hockney::get_force()
 
 void
 Space_charge_3d_open_hockney::apply_kick(Bunch& bunch,
-                                         double fn_norm,
-                                         double time_step)
+                                      double fn_norm,
+                                      double time_step,
+                                      double z_scale)
 {
     scoped_simple_timer timer("sc3d_kick");
 
@@ -762,12 +770,13 @@ Space_charge_3d_open_hockney::apply_kick(Bunch& bunch,
     double m = bunch.get_mass();
 
     double gamma = ref.get_gamma();
-    double beta = ref.get_beta();
     double pref = ref.get_momentum();
 
     double unit_conversion = pconstants::c / (1e9 * pconstants::e);
+    // Transverse lab force is q*E'_perp/gamma. The density Jacobian
+    // is already included in the rest-frame cell volume at deposition.
     double factor = options.kick_scale * unit_conversion * q * time_step *
-                    fn_norm / (pref * gamma * gamma * beta);
+                    fn_norm / (pref * gamma);
 
     auto parts = bunch.get_local_particles();
     auto masks = bunch.get_local_particle_masks();
@@ -776,8 +785,10 @@ Space_charge_3d_open_hockney::apply_kick(Bunch& bunch,
     auto h = domain.get_cell_size();
     auto l = domain.get_left();
 
+    // z_lab = -beta*cdt: longitudinal work uses beta*gamma times
+    // the transverse coefficient, with the sign supplied by the kicker.
     sc3d_kernels::zyx::alg_kicker kicker(
-        parts, masks, enx, eny, enz, g, h, l, factor, pref, m);
+        parts, masks, enx, eny, enz, g, h, l, factor, pref, m, z_scale, z_scale);
 
     Kokkos::parallel_for(bunch.size(), kicker);
     Kokkos::fence();
